@@ -1,7 +1,8 @@
 // Renders Resources/AppIcon.icns and docs/icon.png. Run from the project root: swift Tools/MakeIcon.swift
 //
-// Liquid Glass look: a day-to-night sky, a frosted glass globe that doubles as a clock face,
-// and a small glass sun bubble resting on its edge.
+// A deep midnight tile lit by soft, low glows (no rainbow gradient), and one focal object:
+// a glass planet lit from the top left, day fading into night with city lights on the dark side,
+// with clock hands floating on the glass.
 import AppKit
 
 let space = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -16,56 +17,13 @@ func circle(_ c: CGPoint, _ r: CGFloat) -> CGPath {
     CGPath(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2), transform: nil)
 }
 
-/// A glass shape: soft shadow, frosted fill, a lens rim that brightens towards the edge,
-/// a specular highlight on top and a light-catching rim that is bright at the top and bottom.
-func glass(_ ctx: CGContext, _ path: CGPath, bounds b: CGRect, u: CGFloat, tint: CGColor? = nil) {
-    ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -16 * u), blur: 44 * u, color: rgb(0.05, 0.02, 0.25, 0.38))
-    ctx.addPath(path)
-    ctx.setFillColor(white(0.10))
-    ctx.fillPath()
-    ctx.restoreGState()
-
-    ctx.saveGState()
-    ctx.addPath(path)
-    ctx.clip()
-    // Frosted body, lighter at the top.
-    ctx.drawLinearGradient(gradient([white(0.34), white(0.10)]),
-                           start: CGPoint(x: b.midX, y: b.maxY), end: CGPoint(x: b.midX, y: b.minY), options: [])
-    if let tint {
-        ctx.setFillColor(tint)
-        ctx.fill(b)
+/// Same pseudo-random numbers at every size, so every icon size has the same city lights and grain.
+struct Seeded {
+    var state: UInt64
+    mutating func next() -> CGFloat {
+        state = state &* 6364136223846793005 &+ 1442695040888963407
+        return CGFloat((state >> 33) % 1_000_000) / 1_000_000
     }
-    // Lens: the edge of thick glass bends more light, so it glows.
-    let r = max(b.width, b.height) / 2
-    ctx.drawRadialGradient(gradient([white(0), white(0), white(0.22)], [0, 0.72, 1]),
-                           startCenter: CGPoint(x: b.midX, y: b.midY - r * 0.06), startRadius: 0,
-                           endCenter: CGPoint(x: b.midX, y: b.midY - r * 0.06), endRadius: r, options: [.drawsAfterEndLocation])
-    // Caustic: light that passed through the glass pools along the bottom edge.
-    let caustic = CGRect(x: b.minX + b.width * 0.18, y: b.minY - b.height * 0.02, width: b.width * 0.64, height: b.height * 0.30)
-    ctx.saveGState()
-    ctx.addPath(CGPath(ellipseIn: caustic, transform: nil))
-    ctx.clip()
-    ctx.drawLinearGradient(gradient([white(0.0), white(0.22)]),
-                           start: CGPoint(x: caustic.midX, y: caustic.maxY), end: CGPoint(x: caustic.midX, y: caustic.minY), options: [])
-    ctx.restoreGState()
-    // Specular highlight across the top.
-    let spec = CGRect(x: b.minX + b.width * 0.12, y: b.midY + b.height * 0.06, width: b.width * 0.76, height: b.height * 0.46)
-    ctx.addPath(CGPath(ellipseIn: spec, transform: nil))
-    ctx.clip()
-    ctx.drawLinearGradient(gradient([white(0.50), white(0.0)]),
-                           start: CGPoint(x: spec.midX, y: spec.maxY), end: CGPoint(x: spec.midX, y: spec.minY), options: [])
-    ctx.restoreGState()
-
-    // Rim light: stroke clipped and filled with a gradient.
-    ctx.saveGState()
-    ctx.addPath(path)
-    ctx.setLineWidth(5.5 * u)
-    ctx.replacePathWithStrokedPath()
-    ctx.clip()
-    ctx.drawLinearGradient(gradient([white(0.95), white(0.18), white(0.12), white(0.55)], [0, 0.45, 0.6, 1]),
-                           start: CGPoint(x: b.minX, y: b.maxY), end: CGPoint(x: b.maxX, y: b.minY), options: [])
-    ctx.restoreGState()
 }
 
 func render(_ px: Int) -> Data {
@@ -74,6 +32,7 @@ func render(_ px: Int) -> Data {
     let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     ctx.interpolationQuality = .high
+    let detailed = px >= 128
 
     // macOS icon grid: 824pt body on a 1024 canvas.
     let inset = 100 * u, side = 824 * u
@@ -81,131 +40,151 @@ func render(_ px: Int) -> Data {
     let body = CGPath(roundedRect: rect, cornerWidth: side * 0.225, cornerHeight: side * 0.225, transform: nil)
 
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -10 * u), blur: 26 * u, color: rgb(0, 0, 0, 0.32))
+    ctx.setShadow(offset: CGSize(width: 0, height: -12 * u), blur: 30 * u, color: rgb(0, 0, 0.05, 0.45))
     ctx.addPath(body)
-    ctx.setFillColor(rgb(0.2, 0.2, 0.5))
+    ctx.setFillColor(rgb(0.05, 0.07, 0.18))
     ctx.fillPath()
     ctx.restoreGState()
 
-    let globeCenter = CGPoint(x: 500 * u, y: 486 * u)
-    let globeR = 262 * u
-    let sunCenter = CGPoint(x: 726 * u, y: 728 * u)
-    let sunR = 104 * u
-
-    // Sky: bright day in the top left, through dusk, to night in the bottom right.
+    // MARK: Tile: midnight base with two soft glows, then fine grain so it never bands.
     ctx.saveGState()
     ctx.addPath(body)
     ctx.clip()
-    ctx.drawLinearGradient(gradient([rgb(0.40, 0.93, 0.96), rgb(0.27, 0.60, 1.00), rgb(0.42, 0.30, 0.95), rgb(0.15, 0.09, 0.40)],
-                                    [0, 0.36, 0.70, 1]),
-                           start: CGPoint(x: rect.minX, y: rect.maxY), end: CGPoint(x: rect.maxX, y: rect.minY), options: [])
-    // Warm sunlight spilling from behind the sun bubble.
-    ctx.drawRadialGradient(gradient([rgb(1.0, 0.86, 0.52, 0.75), rgb(1.0, 0.55, 0.55, 0.25), rgb(1.0, 0.5, 0.6, 0)], [0, 0.45, 1]),
-                           startCenter: sunCenter, startRadius: 0, endCenter: sunCenter, endRadius: 360 * u, options: [])
-    // A few stars on the night side.
-    let stars: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
-        (190, 236, 5, 0.85), (252, 172, 3.5, 0.6), (160, 330, 3, 0.5),
-        (842, 300, 4.5, 0.8), (880, 214, 3, 0.55), (800, 168, 5.5, 0.9), (870, 400, 2.5, 0.45),
-    ]
-    for (x, y, r, a) in stars {
-        ctx.setShadow(offset: .zero, blur: r * 3 * u, color: white(a))
-        ctx.addPath(circle(CGPoint(x: x * u, y: y * u), r * u))
-        ctx.setFillColor(white(a))
-        ctx.fillPath()
+    ctx.drawLinearGradient(gradient([rgb(0.11, 0.17, 0.38), rgb(0.05, 0.07, 0.19), rgb(0.03, 0.04, 0.12)], [0, 0.6, 1]),
+                           start: CGPoint(x: rect.midX, y: rect.maxY), end: CGPoint(x: rect.midX, y: rect.minY), options: [])
+    let glowA = CGPoint(x: 250 * u, y: 860 * u)
+    ctx.drawRadialGradient(gradient([rgb(0.30, 0.62, 1.0, 0.55), rgb(0.30, 0.62, 1.0, 0)]),
+                           startCenter: glowA, startRadius: 0, endCenter: glowA, endRadius: 620 * u, options: [])
+    let glowB = CGPoint(x: 900 * u, y: 120 * u)
+    ctx.drawRadialGradient(gradient([rgb(0.42, 0.28, 0.95, 0.40), rgb(0.42, 0.28, 0.95, 0)]),
+                           startCenter: glowB, startRadius: 0, endCenter: glowB, endRadius: 520 * u, options: [])
+    if detailed {
+        var rnd = Seeded(state: 7)
+        var light: [CGRect] = [], dark: [CGRect] = []
+        let dot = max(1, s / 1024)
+        for _ in 0..<(px * px / 36) {
+            let r = CGRect(x: rnd.next() * s, y: rnd.next() * s, width: dot, height: dot)
+            if rnd.next() > 0.5 { light.append(r) } else { dark.append(r) }
+        }
+        ctx.setFillColor(white(0.035)); ctx.fill(light)
+        ctx.setFillColor(rgb(0, 0, 0, 0.05)); ctx.fill(dark)
     }
-    ctx.setShadow(offset: .zero, blur: 0, color: nil)
-    // Glassy sheen over the top of the tile.
-    ctx.drawLinearGradient(gradient([white(0.30), white(0)]),
-                           start: CGPoint(x: rect.midX, y: rect.maxY), end: CGPoint(x: rect.midX, y: rect.midY + side * 0.05), options: [])
     ctx.restoreGState()
 
-    // The glass globe.
-    let globeBounds = CGRect(x: globeCenter.x - globeR, y: globeCenter.y - globeR, width: globeR * 2, height: globeR * 2)
-    glass(ctx, circle(globeCenter, globeR), bounds: globeBounds, u: u)
+    // MARK: Planet
+    let c = CGPoint(x: 512 * u, y: 498 * u)
+    let R = 292 * u
+    let planet = circle(c, R)
+    let sun = CGPoint(x: c.x - R * 0.45, y: c.y + R * 0.5)
 
-    // Meridians and parallels, faint, inside the glass.
+    // Atmosphere: a cool halo around the planet and its shadow on the tile.
     ctx.saveGState()
-    let inner = globeR * 0.80
-    ctx.addPath(circle(globeCenter, inner))
+    ctx.setShadow(offset: CGSize(width: 0, height: -22 * u), blur: 60 * u, color: rgb(0, 0.01, 0.08, 0.7))
+    ctx.addPath(planet); ctx.setFillColor(rgb(0.05, 0.08, 0.22)); ctx.fillPath()
+    ctx.restoreGState()
+    ctx.saveGState()
+    ctx.setShadow(offset: .zero, blur: 46 * u, color: rgb(0.35, 0.70, 1.0, 0.55))
+    ctx.addPath(circle(c, R)); ctx.setStrokeColor(rgb(0.45, 0.75, 1.0, 0.6)); ctx.setLineWidth(3 * u); ctx.strokePath()
+    ctx.restoreGState()
+
+    ctx.saveGState()
+    ctx.addPath(planet)
     ctx.clip()
-    ctx.setStrokeColor(white(0.22))
-    ctx.setLineWidth(3 * u)
-    for f in [1.0, 0.58, 0.2] as [CGFloat] {
-        ctx.addEllipse(in: CGRect(x: globeCenter.x - inner * f, y: globeCenter.y - inner, width: inner * 2 * f, height: inner * 2))
+    // Lit sphere: day near the light, through blue dusk, to night.
+    ctx.drawRadialGradient(gradient([rgb(0.80, 0.94, 1.0), rgb(0.36, 0.68, 1.0), rgb(0.16, 0.30, 0.78),
+                                     rgb(0.07, 0.10, 0.32), rgb(0.04, 0.05, 0.16)], [0, 0.22, 0.5, 0.78, 1]),
+                           startCenter: sun, startRadius: 0, endCenter: sun, endRadius: R * 1.75, options: [.drawsAfterEndLocation])
+    // Faint meridians and parallels.
+    ctx.setStrokeColor(white(0.11))
+    ctx.setLineWidth(2.6 * u)
+    for f in [1.0, 0.62, 0.24] as [CGFloat] {
+        ctx.addEllipse(in: CGRect(x: c.x - R * f, y: c.y - R, width: R * 2 * f, height: R * 2))
     }
     for f in [0.0, 0.5, -0.5] as [CGFloat] {
-        let y = globeCenter.y + inner * f
-        let half = sqrt(max(0, inner * inner - (inner * f) * (inner * f)))
-        ctx.move(to: CGPoint(x: globeCenter.x - half, y: y))
-        ctx.addLine(to: CGPoint(x: globeCenter.x + half, y: y))
+        let half = sqrt(R * R - (R * f) * (R * f))
+        ctx.move(to: CGPoint(x: c.x - half, y: c.y + R * f))
+        ctx.addLine(to: CGPoint(x: c.x + half, y: c.y + R * f))
     }
     ctx.strokePath()
-    ctx.restoreGState()
-    ctx.setStrokeColor(white(0.34))
-    ctx.setLineWidth(3 * u)
-    ctx.addPath(circle(globeCenter, inner))
-    ctx.strokePath()
-
-    // Hour marks, longer at 12, 3, 6 and 9, between the globe and the glass edge.
-    for i in 0..<12 {
-        let angle = CGFloat(i) * .pi / 6
-        let main = i % 3 == 0
-        let r0 = globeR * (main ? 0.855 : 0.875), r1 = globeR * 0.935
-        ctx.move(to: CGPoint(x: globeCenter.x + sin(angle) * r0, y: globeCenter.y + cos(angle) * r0))
-        ctx.addLine(to: CGPoint(x: globeCenter.x + sin(angle) * r1, y: globeCenter.y + cos(angle) * r1))
-        ctx.setStrokeColor(white(main ? 0.95 : 0.5))
-        ctx.setLineWidth((main ? 9 : 5) * u)
-        ctx.setLineCap(.round)
-        ctx.strokePath()
+    // City lights on the night side.
+    if detailed {
+        var rnd = Seeded(state: 42)
+        ctx.setShadow(offset: .zero, blur: 6 * u, color: rgb(1.0, 0.75, 0.40, 0.9))
+        for _ in 0..<420 {
+            let p = CGPoint(x: c.x + (rnd.next() * 2 - 1) * R, y: c.y + (rnd.next() * 2 - 1) * R)
+            let fromSun = hypot(p.x - sun.x, p.y - sun.y) / R
+            let fromCenter = hypot(p.x - c.x, p.y - c.y) / R
+            let size = (1.2 + rnd.next() * 2.6) * u
+            guard fromSun > 1.15, fromCenter < 0.93, rnd.next() > 0.35 else { continue }
+            ctx.addPath(circle(p, size))
+            ctx.setFillColor(rgb(1.0, 0.82, 0.52, 0.55 + rnd.next() * 0.4))
+            ctx.fillPath()
+        }
+        ctx.setShadow(offset: .zero, blur: 0, color: nil)
     }
-
-    // Hands at 10:08, with a warm second hand.
-    func hand(_ angleDeg: CGFloat, length: CGFloat, width: CGFloat, color: CGColor, tail: CGFloat = 0) {
-        let a = angleDeg * .pi / 180
+    // Glass: the edge bends light (lens ring), a caustic pools at the bottom, a highlight sits on top.
+    ctx.drawRadialGradient(gradient([white(0), white(0), white(0.20)], [0, 0.8, 1]),
+                           startCenter: c, startRadius: 0, endCenter: c, endRadius: R, options: [])
+    // Soft elliptical glows (a scaled radial gradient), so neither has a hard edge.
+    func ellipseGlow(_ center: CGPoint, rx: CGFloat, ry: CGFloat, _ colors: [CGColor], _ locations: [CGFloat]) {
         ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: -5 * u), blur: 12 * u, color: rgb(0.05, 0.0, 0.3, 0.35))
-        ctx.move(to: CGPoint(x: globeCenter.x - sin(a) * tail, y: globeCenter.y - cos(a) * tail))
-        ctx.addLine(to: CGPoint(x: globeCenter.x + sin(a) * length, y: globeCenter.y + cos(a) * length))
-        ctx.setStrokeColor(color)
-        ctx.setLineWidth(width)
-        ctx.setLineCap(.round)
-        ctx.strokePath()
+        ctx.translateBy(x: center.x, y: center.y)
+        ctx.scaleBy(x: 1, y: ry / rx)
+        ctx.drawRadialGradient(gradient(colors, locations), startCenter: .zero, startRadius: 0,
+                               endCenter: .zero, endRadius: rx, options: [])
         ctx.restoreGState()
     }
-    hand(-56, length: globeR * 0.46, width: 24 * u, color: white(1))
-    hand(48, length: globeR * 0.70, width: 16 * u, color: white(1))
-    hand(205, length: globeR * 0.74, width: 6 * u, color: rgb(1.0, 0.62, 0.32), tail: globeR * 0.16)
-    ctx.setShadow(offset: CGSize(width: 0, height: -3 * u), blur: 8 * u, color: rgb(0, 0, 0.3, 0.3))
-    ctx.addPath(circle(globeCenter, 20 * u))
-    ctx.setFillColor(white(1))
-    ctx.fillPath()
-    ctx.setShadow(offset: .zero, blur: 0, color: nil)
-    ctx.addPath(circle(globeCenter, 8.5 * u))
-    ctx.setFillColor(rgb(1.0, 0.62, 0.32))
-    ctx.fillPath()
+    ellipseGlow(CGPoint(x: c.x, y: c.y - R * 0.92), rx: R * 0.62, ry: R * 0.26,
+                [rgb(0.55, 0.85, 1.0, 0.42), rgb(0.55, 0.85, 1.0, 0.12), rgb(0.55, 0.85, 1.0, 0)], [0, 0.5, 1])
+    ellipseGlow(CGPoint(x: c.x - R * 0.12, y: c.y + R * 0.62), rx: R * 0.66, ry: R * 0.34,
+                [white(0.50), white(0.18), white(0)], [0, 0.55, 1])
+    // A small hot spot where the light source reflects.
+    ellipseGlow(CGPoint(x: c.x - R * 0.42, y: c.y + R * 0.66), rx: R * 0.13, ry: R * 0.08,
+                [white(0.85), white(0)], [0, 1])
+    ctx.restoreGState()
 
-    // The glass sun bubble, with a warm tint and a glowing sun inside.
-    let sunBounds = CGRect(x: sunCenter.x - sunR, y: sunCenter.y - sunR, width: sunR * 2, height: sunR * 2)
-    glass(ctx, circle(sunCenter, sunR), bounds: sunBounds, u: u, tint: rgb(1.0, 0.75, 0.40, 0.18))
-    let config = NSImage.SymbolConfiguration(pointSize: sunR * 0.95, weight: .semibold)
-        .applying(.init(paletteColors: [NSColor(srgbRed: 1.0, green: 0.93, blue: 0.62, alpha: 1)]))
-    if let sun = NSImage(systemSymbolName: "sun.max.fill", accessibilityDescription: nil)?.withSymbolConfiguration(config) {
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
-        ctx.setShadow(offset: .zero, blur: 22 * u, color: rgb(1.0, 0.78, 0.35, 0.95))
-        let g = sun.size
-        sun.draw(in: NSRect(x: sunCenter.x - g.width / 2, y: sunCenter.y - g.height / 2, width: g.width, height: g.height))
-        NSGraphicsContext.restoreGraphicsState()
-    }
-
-    // Fine rim light around the whole tile.
+    // Rim light, bright where the light hits and again at the far edge.
     ctx.saveGState()
-    ctx.addPath(body)
-    ctx.setLineWidth(3 * u)
-    ctx.replacePathWithStrokedPath()
-    ctx.clip()
-    ctx.drawLinearGradient(gradient([white(0.65), white(0.08), white(0.25)], [0, 0.6, 1]),
-                           start: CGPoint(x: rect.minX, y: rect.maxY), end: CGPoint(x: rect.maxX, y: rect.minY), options: [])
+    ctx.addPath(planet); ctx.setLineWidth(4 * u); ctx.replacePathWithStrokedPath(); ctx.clip()
+    ctx.drawLinearGradient(gradient([white(0.95), white(0.25), white(0.06), white(0.45)], [0, 0.4, 0.65, 1]),
+                           start: CGPoint(x: c.x - R, y: c.y + R), end: CGPoint(x: c.x + R, y: c.y - R), options: [])
+    ctx.restoreGState()
+
+    // MARK: Clock: four marks and hands at 10:08, floating on the glass.
+    for i in 0..<4 {
+        let a = CGFloat(i) * .pi / 2
+        let r0 = R * 0.76, r1 = R * 0.87
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -3 * u), blur: 8 * u, color: rgb(0, 0.02, 0.15, 0.45))
+        ctx.move(to: CGPoint(x: c.x + sin(a) * r0, y: c.y + cos(a) * r0))
+        ctx.addLine(to: CGPoint(x: c.x + sin(a) * r1, y: c.y + cos(a) * r1))
+        ctx.setStrokeColor(white(0.92)); ctx.setLineWidth(11 * u); ctx.setLineCap(.round); ctx.strokePath()
+        ctx.restoreGState()
+    }
+    func hand(_ deg: CGFloat, _ length: CGFloat, _ width: CGFloat, _ color: CGColor, tail: CGFloat = 0) {
+        let a = deg * .pi / 180
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 4 * u, height: -10 * u), blur: 16 * u, color: rgb(0, 0.02, 0.15, 0.55))
+        ctx.move(to: CGPoint(x: c.x - sin(a) * tail, y: c.y - cos(a) * tail))
+        ctx.addLine(to: CGPoint(x: c.x + sin(a) * length, y: c.y + cos(a) * length))
+        ctx.setStrokeColor(color); ctx.setLineWidth(width); ctx.setLineCap(.round); ctx.strokePath()
+        ctx.restoreGState()
+    }
+    let amber = rgb(1.0, 0.66, 0.30)
+    hand(-56, R * 0.44, 28 * u, white(1))
+    hand(48, R * 0.66, 19 * u, white(1))
+    if detailed { hand(208, R * 0.70, 6 * u, amber, tail: R * 0.15) }
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -4 * u), blur: 10 * u, color: rgb(0, 0.02, 0.15, 0.5))
+    ctx.addPath(circle(c, 22 * u)); ctx.setFillColor(white(1)); ctx.fillPath()
+    ctx.restoreGState()
+    ctx.addPath(circle(c, 9 * u)); ctx.setFillColor(amber); ctx.fillPath()
+
+    // MARK: Tile edge: a thin bevel, lit along the top.
+    ctx.saveGState()
+    ctx.addPath(body); ctx.setLineWidth(3 * u); ctx.replacePathWithStrokedPath(); ctx.clip()
+    ctx.drawLinearGradient(gradient([white(0.45), white(0.06), white(0.12)], [0, 0.5, 1]),
+                           start: CGPoint(x: rect.midX, y: rect.maxY), end: CGPoint(x: rect.midX, y: rect.minY), options: [])
     ctx.restoreGState()
 
     let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
