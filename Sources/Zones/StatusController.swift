@@ -59,6 +59,7 @@ final class StatusController: NSObject, NSPopoverDelegate {
         refreshTitle()
 
         runSnapshotIfRequested()
+        runCaptureIfRequested()
     }
 
     // MARK: - Menu bar title
@@ -224,6 +225,56 @@ final class StatusController: NSObject, NSPopoverDelegate {
             snapshot(settingsWindow?.contentView, to: "\(dir)/settings.png")
             NSApp.terminate(nil)
         }
+    }
+
+    /// README screenshots of the real popover, glass included: Zones photographs its own windows.
+    /// Only when ZONES_CAPTURE_DIR is set. Uses its own demo clocks, never the real ones.
+    private func runCaptureIfRequested() {
+        guard let dir = ProcessInfo.processInfo.environment["ZONES_CAPTURE_DIR"] else { return }
+        func step(_ delay: Double, _ work: @escaping () -> Void) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated(work) }
+        }
+        // Demo clocks (settings like the pin are shared with the real app, so they are only read, never written)
+        // and a popover that stays open while nothing else is focused.
+        for (name, tint) in [("Amsterdam", Tint.purple), ("Sydney", Tint.teal)] where !store.cities.contains(where: { $0.name == name }) {
+            if let p = Places.all.first(where: { $0.name == name }) {
+                store.cities.append(City(name: p.name, timeZoneID: p.timeZoneID, flag: p.flag, tint: tint))
+            }
+        }
+        popover.behavior = .applicationDefined
+        step(1.0) { [self] in showPopover() }
+        step(2.5) { [self] in capture(popover.contentViewController?.view.window, to: "\(dir)/popover.png") }
+        step(3.0) { [self] in store.mode = .plan; store.shiftMinutes = 180 }
+        step(4.5) { [self] in capture(popover.contentViewController?.view.window, to: "\(dir)/plan.png") }
+        step(5.0) { [self] in
+            store.mode = .now
+            store.startNew()
+            if let london = Places.all.first(where: { $0.name == "London" }) {
+                store.draft?.name = london.name; store.draft?.timeZoneID = london.timeZoneID; store.draft?.flag = london.flag
+            }
+        }
+        step(6.5) { [self] in capture(popover.contentViewController?.view.window, to: "\(dir)/editor.png") }
+        step(7.0) { [self] in store.cancelDraft(); showSettings() }
+        step(8.5) { [self] in capture(settingsWindow, to: "\(dir)/settings.png"); NSApp.terminate(nil) }
+    }
+
+    private func capture(_ window: NSWindow?, to path: String) {
+        // Focused windows draw their buttons in full colour; give the capture that look.
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+        typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let window,
+              let handle = dlopen(nil, RTLD_NOW), let sym = dlsym(handle, "CGWindowListCreateImage") else {
+            print("CAPTURE \(path): unavailable"); return
+        }
+        let create = unsafeBitCast(sym, to: CreateImage.self)
+        // .optionIncludingWindow = 8, .bestResolution = 8 in image options.
+        guard let image = create(.null, 8, UInt32(window.windowNumber), 8)?.takeRetainedValue() else {
+            print("CAPTURE \(path): refused"); return
+        }
+        let rep = NSBitmapImageRep(cgImage: image)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        print("CAPTURE \(path): \(image.width)x\(image.height)")
     }
 
     private func snapshot(_ view: NSView?, to path: String) {

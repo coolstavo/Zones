@@ -14,6 +14,8 @@ Live clocks for your people and places, a slider to plan calls across zones, and
 ![Swift](https://img.shields.io/badge/Swift-SwiftUI-F05138?logo=swift&logoColor=white)
 ![Apple silicon and Intel](https://img.shields.io/badge/Apple%20silicon%20%26%20Intel-universal-555)
 
+<img src="docs/popover.png" width="470" alt="Zones showing São Paulo's live time and a list of other cities">
+
 </div>
 
 ## Features
@@ -27,6 +29,13 @@ Live clocks for your people and places, a slider to plan calls across zones, and
 | 📋 **Copy all times** | One click puts every clock on the clipboard, ready for a chat or invite |
 | ⚡️ **One shortcut away** | Press <kbd>⌥</kbd><kbd>⌘</kbd><kbd>G</kbd> anywhere |
 | 💾 **Stays on your Mac** | Saved locally, with an automatic backup |
+
+<table>
+<tr>
+<td align="center"><img src="docs/plan.png" width="400" alt="Plan mode sliding every clock 3 hours ahead"><br><sub>Slide the clocks to plan a call</sub></td>
+<td align="center"><img src="docs/editor.png" width="400" alt="Adding London as a new city"><br><sub>Add or edit a city</sub></td>
+</tr>
+</table>
 
 ## Install
 
@@ -75,6 +84,12 @@ cd Zones
 ```
 
 `./release.sh` creates the universal zip used for releases.
+
+To retake the README screenshots with demo cities (your own clocks are never touched):
+
+```bash
+ZONES_CAPTURE_DIR=/tmp/zones build/Zones.app/Contents/MacOS/Zones
+```
 
 ## Author
 

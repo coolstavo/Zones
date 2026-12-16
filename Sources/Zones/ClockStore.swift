@@ -38,8 +38,9 @@ final class ClockStore: ObservableObject {
     private let defaults = UserDefaults.standard
     private var loaded = false
     private let dataDir: URL = {
-        // Debug snapshot runs get their own folder so they can never touch real clocks.
-        if let snap = ProcessInfo.processInfo.environment["ZONES_SNAPSHOT_DIR"] {
+        // Snapshot and capture runs get their own folder so they can never touch real clocks.
+        let env = ProcessInfo.processInfo.environment
+        if let snap = env["ZONES_SNAPSHOT_DIR"] ?? env["ZONES_CAPTURE_DIR"] {
             let dir = URL(fileURLWithPath: snap).appendingPathComponent("data", isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             return dir

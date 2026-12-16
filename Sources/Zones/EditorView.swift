@@ -109,7 +109,9 @@ struct EditorView: View {
 
     /// "Asia/Tokyo · JST · UTC+9".
     private func zoneLine(_ tz: TimeZone) -> String {
-        [tz.identifier.replacingOccurrences(of: "_", with: " "), tz.abbreviation(for: .now) ?? "", TimeText.utc(tz, at: .now)]
+        // Skip abbreviations like "GMT+9" that only repeat the UTC offset next to them.
+        let abbreviation = tz.abbreviation(for: .now).flatMap { $0.hasPrefix("GMT") ? nil : $0 } ?? ""
+        return [tz.identifier.replacingOccurrences(of: "_", with: " "), abbreviation, TimeText.utc(tz, at: .now)]
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
     }
@@ -250,9 +252,17 @@ struct EditorView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer(minLength: 0)
-            Button("Cancel") { store.cancelDraft() }
-                .buttonStyle(.glass)
-                .keyboardShortcut(.cancelAction)
+            // Neutral glass, so only the main button carries the city's colour.
+            Button { store.cancelDraft() } label: {
+                Text("Cancel")
+                    .font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, 12)
+                    .frame(height: 28)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .keyboardShortcut(.cancelAction)
             Button(action: save) {
                 HStack(spacing: 5) {
                     Text(store.isNew ? "Add" : "Save")
